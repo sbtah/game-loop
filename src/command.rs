@@ -1,13 +1,12 @@
-/// Struct representing a
+/// Representation of commands that are recognized by the game.
 #[derive(Debug)]
 pub enum Command {
     Explore,
     Build,
     Move,
     Wait,
-    Save,
-    Load,
     Quit,
+    Error,
 }
 
 impl Command {
@@ -16,10 +15,20 @@ impl Command {
             "explore" => Command::Explore,
             "build" => Command::Build,
             "move" => Command::Move,
-            "save" => Command::Save,
-            "load" => Command::Load,
+            "wait" => Command::Wait,
             "quit" => Command::Quit,
-            _ => Command::Wait,
+            _ => Command::Error,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_command_explore() {
+        let cmd = Command::new("explore");
+        assert!(matches!(cmd, Command::Explore))
     }
 }

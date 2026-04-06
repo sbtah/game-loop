@@ -1,7 +1,7 @@
 use super::Command;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Debug)]
 pub struct GameState {
     pub player_name: String,
     pub health: i32,
@@ -21,7 +21,7 @@ impl GameState {
             position: (1, -1),
             inventory: vec![String::from("Shovel")],
             tics: 1,
-            needs_redraw: false,
+            needs_redraw: true,
             pending_commands: vec![],
         }
     }

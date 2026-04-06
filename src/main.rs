@@ -4,11 +4,13 @@ mod game;
 use std::io;
 use std::sync::mpsc;
 use std::thread::sleep;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 // use serde::{Serialize, Deserialize};
 use command::Command;
 use game::GameState;
 use std::fs;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const SAVE_FILE: &str = "save.json";
 const TICK_RATE: Duration = Duration::from_millis(1000);
@@ -17,13 +19,19 @@ fn get_current_time() -> SystemTime {
     SystemTime::now()
 }
 
-fn run(rx: mpsc::Receiver<String>) {
+fn run(rx: mpsc::Receiver<String>, running: Arc<AtomicBool>) {
     // Load GameState object
     let mut game_state: GameState = load_game().unwrap_or(GameState::new());
+    game_state.needs_redraw = true;
+
     let mut last_start = get_current_time();
     let mut lag = Duration::from_millis(0);
 
     loop {
+        if !running.load(Ordering::SeqCst) {
+            save_game(&game_state);
+            break;
+        }
         let start = get_current_time();
         // println!("DEBUG `start`: {:#?}", start);
         let elapsed = start
@@ -53,11 +61,11 @@ fn render(state: &mut GameState, start_time: SystemTime) {
             state.tics, state.health, state.position
         );
         println!("Commands: explore, build, move, save, quit");
-        print!("Your command?: ");
+        println!("Your command?: ");
 
         use std::io::Write;
         io::stdout().flush().unwrap();
-        state.needs_redraw = true;
+        state.needs_redraw = false;
     }
 
     let frame_time = get_current_time()
@@ -72,7 +80,11 @@ fn render(state: &mut GameState, start_time: SystemTime) {
 
 fn update(game_state: &mut GameState) {
     game_state.tics += 1;
-    for cmd in game_state.pending_commands.drain(..) {
+
+    // Creating new Vector to release mutable borrow on GameState.
+    // This wait we can pass it to save_game for example.
+    let commands: Vec<Command> = game_state.pending_commands.drain(..).collect();
+    for cmd in commands {
         match cmd {
             Command::Explore => {
                 println!("Exploring!");
@@ -86,23 +98,26 @@ fn update(game_state: &mut GameState) {
             Command::Wait => {
                 println!("Waiting!");
             }
-            Command::Save => {
-                println!("Saving!");
-            }
-            Command::Load => {
-                println!("Loading!");
-            }
             Command::Quit => {
-                println!("Quiting!");
+                println!("Quitting!");
+                save_game(&game_state);
+                std::process::exit(0);
+            }
+            Command::Error => {
+                println!("ERROR: Command failed!");
             }
         }
+        game_state.needs_redraw = true;
     }
 }
 
 fn process_input(rx: &mpsc::Receiver<String>, game_state: &mut GameState) {
     while let Ok(input) = rx.try_recv() {
         let input_command = Command::new(&input);
-        println!("DEBUG: Input command, pushing to queue: {:#?}", input_command);
+        println!(
+            "DEBUG: Input command, pushing to queue: {:#?}",
+            input_command
+        );
         game_state.pending_commands.push(input_command)
     }
 }
@@ -125,23 +140,20 @@ fn main() {
 
     std::thread::spawn(move || {
         loop {
-            println!("Your command?: ");
             let mut input = String::new();
             io::stdin().read_line(&mut input).unwrap();
             tx.send(input.trim().to_string()).unwrap();
         }
     });
 
-    run(rx);
-}
+    let running = Arc::new(AtomicBool::new(true));
+    let r = running.clone();
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    ctrlc::set_handler(move || {
+        println!("\nCtrl+C received, shutting down...");
+        r.store(false, Ordering::SeqCst);
+    })
+    .expect("Error setting Ctrl+C handler");
 
-    #[test]
-    fn test_command_explore() {
-        let cmd = Command::new("explore");
-        assert!(matches!(cmd, Command::Explore))
-    }
+    run(rx, running);
 }
